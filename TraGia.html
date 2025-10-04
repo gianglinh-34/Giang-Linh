@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Tra Giá - App</title>
+  <script src="https://unpkg.com/quagga@0.12.1/dist/quagga.min.js"></script>
+  <style>
+    :root{--bg:#0b0b0b;--card:#111;--muted:#9aa0a6;--accent:#ffd54f;--white:#eee;}
+    body{margin:0;font-family:system-ui,Arial;background:var(--bg);color:var(--white);-webkit-font-smoothing:antialiased;}
+    .wrap{max-width:920px;margin:12px auto;padding:12px;}
+    header{display:flex;align-items:center;gap:12px}
+    h1{font-size:20px;margin:0}
+    .card{background:var(--card);border-radius:10px;padding:10px;margin-top:12px;box-shadow:0 6px 18px rgba(0,0,0,0.6);}
+    #interactive{width:100%;height:320px;background:#000;border-radius:8px;overflow:hidden;position:relative}
+    #overlay{position:absolute;inset:0;pointer-events:none;border:2px dashed rgba(255,213,79,0.12);box-sizing:border-box;border-radius:8px}
+    .info{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+    .info div{background:transparent;padding:6px;border-radius:6px}
+    .label{color:var(--muted);font-size:12px}
+    .value{color:var(--white);font-weight:700;font-size:16px}
+    .controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+    input[type=text], input[type=number]{width:100%;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:var(--white)}
+    button{padding:8px 12px;border-radius:8px;border:none;background:var(--accent);color:#000;font-weight:700;cursor:pointer}
+    button.ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--white)}
+    .small{font-size:13px;color:var(--muted)}
+    table{width:100%;border-collapse:collapse;margin-top:8px}
+    th,td{padding:6px;border-bottom:1px solid rgba(255,255,255,0.03);text-align:left;font-size:14px;color:var(--white)}
+    .actions button{margin-right:6px}
+    footer{margin-top:12px;font-size:12px;color:var(--muted);text-align:center}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Tra Giá</h1>
+      <div class="small">• App cá nhân (màu đen)</div>
+    </header>
+
+    <div class="card">
+      <div id="interactive"></div>
+      <div id="overlay"></div>
+      <div class="controls" style="margin-top:8px">
+        <button id="btnStart">Bắt đầu quét</button>
+        <button id="btnStop" class="ghost">Dừng quét</button>
+        <input id="manual" type="text" placeholder="Nhập mã tay" style="flex:1" />
+        <button id="btnLookup" class="ghost">Tra mã</button>
+      </div>
+      <div class="info">
+        <div>
+          <div class="label">Mã quét</div>
+          <div id="scanned" class="value">—</div>
+        </div>
+        <div>
+          <div class="label">Tên sản phẩm</div>
+          <div id="pname" class="value">—</div>
+        </div>
+        <div>
+          <div class="label">Giá</div>
+          <div id="pprice" class="value">—</div>
+        </div>
+        <div>
+          <div class="label">Người thêm / Ngày</div>
+          <div id="pmeta" class="value">—</div>
+        </div>
+        <div style="grid-column:1/-1">
+          <div class="label">Ghi chú</div>
+          <div id="pnote" class="small">—</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" id="formCard">
+      <h3 style="margin:0 0 8px 0">Thêm / Cập nhật sản phẩm</h3>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <input id="fBarcode" type="text" placeholder="Mã vạch (barcode)"/>
+        <input id="fName" type="text" placeholder="Tên sản phẩm"/>
+        <input id="fPrice" type="number" placeholder="Giá (VD: 4000)"/>
+        <input id="fUser" type="text" placeholder="Người thêm"/>
+        <input id="fDate" type="text" placeholder="Ngày thêm (YYYY-MM-DD)"/>
+        <input id="fNote" type="text" placeholder="Ghi chú"/>
+      </div>
+      <div class="controls">
+        <button id="btnAdd">💾 Thêm / Cập nhật</button>
+        <button id="btnShowList" class="ghost">Hiện danh sách</button>
+        <button id="btnExport" class="ghost">Export JSON</button>
+        <button id="btnImport" class="ghost">Import JSON</button>
+        <input type="file" id="fileInput" accept="application/json" style="display:none">
+      </div>
+    </div>
+
+    <div class="card" id="listCard" style="display:none">
+      <h3>Danh sách sản phẩm</h3>
+      <table>
+        <thead><tr><th>Barcode</th><th>Tên</th><th>Giá</th><th>Người thêm</th><th>Ngày</th><th>Ghi chú</th><th></th></tr></thead>
+        <tbody id="tbl"></tbody>
+      </table>
+      <div class="controls" style="margin-top:8px">
+        <button id="btnHideList" class="ghost">Đóng</button>
+        <button id="btnClearAll" class="ghost">Xóa toàn bộ</button>
+      </div>
+    </div>
+
+    <footer class="small">Lưu ý: để quét mã bằng camera trên điện thoại, hãy mở trang qua HTTPS (Netlify/Glitch/GitHub Pages) hoặc localhost.</footer>
+  </div>
+
+<script>
+/* Simple local app: stores products in localStorage; camera scanning uses QuaggaJS */
+const SAMPLE = [{ barcode:"8934804030913", name:"Gói bột Milo", price:"4000", user:"Admin", date:"2025-10-04", note:"" }];
+function loadProducts(){ try{ const v=localStorage.getItem('tra_gia_products'); if(!v){ localStorage.setItem('tra_gia_products', JSON.stringify(SAMPLE)); return SAMPLE.slice(); } return JSON.parse(v); }catch(e){ localStorage.setItem('tra_gia_products', JSON.stringify(SAMPLE)); return SAMPLE.slice(); } }
+function saveProducts(a){ localStorage.setItem('tra_gia_products', JSON.stringify(a)); }
+let products = loadProducts();
+
+function renderTable(){
+  const tb = document.getElementById('tbl'); tb.innerHTML='';
+  products.forEach((p,i)=>{
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${p.barcode}</td><td>${p.name}</td><td>${formatPrice(p.price)}</td><td>${p.user||''}</td><td>${p.date||''}</td><td>${p.note||''}</td>
+      <td class="actions"><button data-i="${i}" class="use ghost">Chọn</button><button data-i="${i}" class="del ghost">Xóa</button></td>`;
+    tb.appendChild(tr);
+  });
+}
+
+function formatPrice(v){ if(v===undefined||v==='') return '—'; const n = Number(String(v).replace(/\D/g,'')); return n? n.toLocaleString('vi-VN')+' ₫' : v; }
+
+function lookup(code){
+  document.getElementById('scanned').innerText = code||'—';
+  const p = products.find(x=>String(x.barcode)===String(code));
+  if(p){
+    document.getElementById('pname').innerText = p.name;
+    document.getElementById('pprice').innerText = formatPrice(p.price);
+    document.getElementById('pmeta').innerText = (p.user||'') + ' • ' + (p.date||'');
+    document.getElementById('pnote').innerText = p.note||'';
+  } else {
+    document.getElementById('pname').innerText = 'Chưa có';
+    document.getElementById('pprice').innerText = '—';
+    document.getElementById('pmeta').innerText = '—';
+    document.getElementById('pnote').innerText = '';
+  }
+}
+
+/* Add/update */
+document.getElementById('btnAdd').addEventListener('click', ()=>{
+  const b=document.getElementById('fBarcode').value.trim();
+  const n=document.getElementById('fName').value.trim();
+  const pr=document.getElementById('fPrice').value.trim();
+  const u=document.getElementById('fUser').value.trim();
+  const d=document.getElementById('fDate').value.trim();
+  const note=document.getElementById('fNote').value.trim();
+  if(!b||!n||!pr) return alert('Nhập mã, tên và giá');
+  const idx = products.findIndex(x=>String(x.barcode)===String(b));
+  const obj = { barcode:b, name:n, price:pr, user:u, date:d, note:note };
+  if(idx>=0) products[idx]=obj; else products.push(obj);
+  saveProducts(products);
+  alert('Đã lưu');
+  renderTable();
+  document.getElementById('fBarcode').value='';document.getElementById('fName').value='';document.getElementById('fPrice').value='';document.getElementById('fUser').value='';document.getElementById('fDate').value='';document.getElementById('fNote').value='';
+});
+
+document.getElementById('btnShowList').addEventListener('click', ()=>{ renderTable(); document.getElementById('listCard').style.display='block'; });
+document.getElementById('btnHideList').addEventListener('click', ()=>{ document.getElementById('listCard').style.display='none'; });
+document.getElementById('tbl').addEventListener('click', (e)=>{
+  if(e.target.classList.contains('del')){ const i=Number(e.target.dataset.i); if(confirm('Xóa?')){ products.splice(i,1); saveProducts(products); renderTable(); } }
+  if(e.target.classList.contains('use')){ const i=Number(e.target.dataset.i); const p=products[i]; document.getElementById('fBarcode').value=p.barcode; document.getElementById('fName').value=p.name; document.getElementById('fPrice').value=p.price; document.getElementById('fUser').value=p.user; document.getElementById('fDate').value=p.date; document.getElementById('fNote').value=p.note; document.getElementById('listCard').style.display='none'; }
+});
+
+document.getElementById('btnClearAll').addEventListener('click', ()=>{ if(confirm('Xóa toàn bộ?')){ products=[]; saveProducts(products); renderTable(); alert('Đã xóa'); } });
+
+/* Export / Import */
+document.getElementById('btnExport').addEventListener('click', ()=>{
+  const blob = new Blob([JSON.stringify(products, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href=url; a.download='tra_gia_products.json'; a.click();
+  URL.revokeObjectURL(url);
+});
+document.getElementById('btnImport').addEventListener('click', ()=>document.getElementById('fileInput').click());
+document.getElementById('fileInput').addEventListener('change', (ev)=>{
+  const f=ev.target.files[0]; if(!f) return;
+  const r=new FileReader(); r.onload = e => { try{ const j=JSON.parse(e.target.result); if(Array.isArray(j)){ products=j; saveProducts(products); renderTable(); alert('Import thành công'); }else alert('File không đúng'); }catch(err){ alert('Lỗi import: '+err); } }; r.readAsText(f);
+});
+
+/* Manual lookup button */
+document.getElementById('btnLookup').addEventListener('click', ()=>{
+  const code = document.getElementById('manual').value.trim();
+  if(code) lookup(code);
+});
+
+/* Quagga scanner */
+let quaggaStarted=false;
+function startScanner(){
+  if(quaggaStarted) return;
+  Quagga.init({ inputStream: { name:"Live", type:"LiveStream", target:document.getElementById('interactive'), constraints:{ facingMode:"environment" } }, decoder:{ readers:["ean_reader","ean_8_reader","upc_reader","code_128_reader","code_39_reader"] }, locate:true }, err=>{
+    if(err){ alert('Lỗi camera: '+err); return; }
+    Quagga.start(); quaggaStarted=true;
+  });
+  Quagga.onDetected(d=>{ const code=d.codeResult.code; lookup(code); });
+}
+function stopScanner(){ try{ Quagga.stop(); quaggaStarted=false; }catch(e){} }
+
+document.getElementById('btnStart').addEventListener('click', ()=>{ startScanner(); });
+document.getElementById('btnStop').addEventListener('click', ()=>{ stopScanner(); });
+
+/* init render */
+renderTable();
+</script>
+</body>
+</html>
